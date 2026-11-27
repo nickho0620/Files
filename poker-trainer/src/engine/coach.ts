@@ -105,10 +105,10 @@ export interface DecisionInput {
 
 export function gradeFromLoss(lossBB: number, potBB: number): Grade {
   const p = Math.max(potBB, 1);
-  if (lossBB <= Math.max(0.12, 0.02 * p)) return 'Best';
-  if (lossBB <= Math.max(0.45, 0.06 * p)) return 'Good';
-  if (lossBB <= Math.max(1.5, 0.13 * p)) return 'Slight mistake';
-  if (lossBB <= Math.max(4, 0.3 * p)) return 'Mistake';
+  if (lossBB <= Math.max(0.12, 0.015 * p)) return 'Best';
+  if (lossBB <= Math.max(0.45, 0.045 * p)) return 'Good';
+  if (lossBB <= Math.max(1.5, 0.11 * p)) return 'Slight mistake';
+  if (lossBB <= Math.max(4, 0.28 * p)) return 'Mistake';
   return 'Blunder';
 }
 
@@ -452,9 +452,11 @@ function evalModel(ctx: EvContext, villains: { model: VillainModel; arch: Archet
     contShare /= pcs.length;
     const sticky = Math.min(1, 0.55 + 0.45 / Math.max(0.4, foldMult));
     let cont = Math.pow(1 - a, foldMult);
-    // Baseline: villain defends exactly at MDF (GTO assumption). Read: also capped by how many real hands it holds.
-    // Only tight folders (fold multiplier ≥ 1) give up their air; stations and maniacs call with anything.
-    if (mode === 'exploit' && foldMult >= 1) cont = Math.max(0.03, Math.min(cont, contShare * sticky + 0.03));
+    // Baseline: villain defends near MDF (GTO assumption), blended with how many real hands (pair+/draws) it
+    // holds — a capped, weak range cannot defend fully with pure air. Read: tight folders (fold multiplier ≥ 1)
+    // give up their air entirely; stations and maniacs call with anything.
+    if (mode === 'baseline') cont = 0.5 * cont + 0.5 * Math.max(0.03, Math.min(cont, contShare * 0.9 + 0.05));
+    else if (foldMult >= 1) cont = Math.max(0.03, Math.min(cont, contShare * sticky + 0.03));
     let fe = Math.min(0.97, Math.max(0.02, 1 - cont));
     if (!hu) fe = Math.pow(fe, Math.max(1, villains.length * 0.75));
     // villain continuing range: top (1-fe) by continue score
@@ -594,7 +596,7 @@ export function gradeDecision(input: DecisionInput, rng: Rng): DecisionReview {
   const streetName = s.street[0].toUpperCase() + s.street.slice(1);
   const preSit = s.street === 'preflop' ? preflopSituation(s, hero) : null;
   const facing = preSit
-    ? preSit.type === 'unopened' ? 'folded to you (first in)' : preSit.type === 'limped' ? `${preSit.limpers.length} limper${preSit.limpers.length > 1 ? 's' : ''} in front` : `vs ${vName}'s ${preSit.type === 'vs-open' ? 'open' : preSit.type === 'vs-3bet' ? '3-bet' : '4-bet+'} from ${vPos}${preSit.callersAfterLastRaise.length ? ` + ${preSit.callersAfterLastRaise.length} caller${preSit.callersAfterLastRaise.length > 1 ? 's' : ''}` : ''}`
+    ? preSit.type === 'unopened' ? (me.position === 'UTG' || me.position === 'BB' ? 'unopened pot (first in)' : 'folded to you (first in)') : preSit.type === 'limped' ? `${preSit.limpers.length} limper${preSit.limpers.length > 1 ? 's' : ''} in front` : `vs ${vName}'s ${preSit.type === 'vs-open' ? 'open' : preSit.type === 'vs-3bet' ? '3-bet' : '4-bet+'} from ${vPos}${preSit.callersAfterLastRaise.length ? ` + ${preSit.callersAfterLastRaise.length} caller${preSit.callersAfterLastRaise.length > 1 ? 's' : ''}` : ''}`
     : `${vPos ? `vs ${vName} (${vPos})` : ''}${opps.length > 1 ? `, ${opps.length + 1}-way` : ''}`;
   const situation = `${streetName}, ${me.position} ${facing} — pot ${fmt(pot)}${toCall > 0 ? `, ${fmt(la.callAmount)} to call` : ''}, ${effBB.toFixed(0)}bb effective`;
 
@@ -752,7 +754,7 @@ export function gradeDecision(input: DecisionInput, rng: Rng): DecisionReview {
       layer = 'missed-exploit';
       evLoss = exploitLoss;
       leakType = 'adaptation';
-      if (read!.confidence !== 'high') evLoss = Math.min(evLoss, Math.max(1.5, 0.13 * potBB));
+      if (read!.confidence !== 'high') evLoss = Math.min(evLoss, Math.max(1.5, 0.11 * potBB));
     } else {
       evLoss = Math.min(exploitLoss, baselineLoss);
       if (!goodB) leakType = exploitLoss <= baselineLoss ? 'baseline' : 'baseline';
@@ -763,7 +765,9 @@ export function gradeDecision(input: DecisionInput, rng: Rng): DecisionReview {
     if (!goodB) leakType = 'baseline';
   } else if (!goodB) {
     leakType = 'baseline';
-    layer = 'guess';
+    // "Guessing" = a looser / more aggressive deviation that only a read could justify. Passive errors are plain baseline leaks.
+    const aggressive = action.type === 'bet' || action.type === 'raise' || action.type === 'call';
+    layer = aggressive ? 'guess' : 'baseline';
   }
   if (layer === 'baseline' && !goodB) leakType = 'baseline';
   if (layer === 'guess' && goodB) layer = 'baseline';

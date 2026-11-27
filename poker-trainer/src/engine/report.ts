@@ -47,6 +47,7 @@ export interface SessionReport {
   guesses: number;
   reads: ReadScore[];
   readScorePct: number | null;
+  tagged: number;
   focus: { spot: string; text: string };
   microAccuracy: { correct: number; total: number };
   rangeCheckAvg: number | null;
@@ -157,11 +158,12 @@ export function buildSessionReport(session: SessionState, hands: HandRecord[]): 
     exploitAdjustments,
     guesses,
     reads,
-    readScorePct: reads.length ? Math.round((reads.reduce((a, r) => a + r.score, 0) / reads.length) * 100) : null,
+    readScorePct: tagged.length ? Math.round((reads.reduce((a, r) => a + r.score, 0) / reads.length) * 100) : null,
+    tagged: tagged.length,
     focus: { spot: focusSpot, text: focusText },
     microAccuracy: { correct: microC, total: microT },
     rangeCheckAvg: rc.length ? Math.round(rc.reduce((a, b) => a + b, 0) / rc.length) : null,
-  } satisfies SessionReport & { _t?: typeof tagged };
+  };
 }
 
 export interface TrendPoint {
